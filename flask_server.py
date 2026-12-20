@@ -179,7 +179,16 @@ def dashboard():
                       l.name AS listing_owner_name, requester.name AS requester_name,
                       requester.id AS requester_id,
                       latest_message.body AS last_message,
-                      latest_message.sender_id AS last_message_sender_id
+                      latest_message.sender_id AS last_message_sender_id,
+                      (SELECT unread.body FROM swap_messages unread
+                       WHERE unread.request_id = r.id
+                         AND unread.sender_id != ?
+                         AND unread.read_at IS NULL
+                       ORDER BY unread.id DESC LIMIT 1) AS unread_message,
+                      (SELECT COUNT(*) FROM swap_messages unread
+                       WHERE unread.request_id = r.id
+                         AND unread.sender_id != ?
+                         AND unread.read_at IS NULL) AS unread_count
                FROM swap_requests r
                JOIN listings l ON l.id = r.listing_id
                JOIN users requester ON requester.id = r.requester_id
@@ -189,7 +198,7 @@ def dashboard():
                  )
                WHERE r.requester_id = ? OR l.user_id = ?
                ORDER BY r.created_at DESC, r.id DESC""",
-            (user["id"], user["id"]),
+            (user["id"], user["id"], user["id"], user["id"]),
         ).fetchall()
         skills_count = db.execute(
             "SELECT COUNT(*) AS count FROM listings WHERE user_id = ?",

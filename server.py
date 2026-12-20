@@ -127,7 +127,8 @@ def initialize_database():
                 request_id INTEGER NOT NULL REFERENCES swap_requests(id) ON DELETE CASCADE,
                 sender_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
                 body TEXT NOT NULL,
-                created_at INTEGER NOT NULL
+                created_at INTEGER NOT NULL,
+                read_at INTEGER
             );
             CREATE INDEX IF NOT EXISTS sessions_expiry ON sessions(expires_at);
             CREATE INDEX IF NOT EXISTS listings_created ON listings(created_at DESC);
@@ -156,6 +157,12 @@ def initialize_database():
                 db.execute(
                     f"ALTER TABLE swap_requests ADD COLUMN {column} {definition}"
                 )
+
+        message_columns = {
+            row["name"] for row in db.execute("PRAGMA table_info(swap_messages)")
+        }
+        if "read_at" not in message_columns:
+            db.execute("ALTER TABLE swap_messages ADD COLUMN read_at INTEGER")
 
         db.execute(
             """INSERT INTO swap_messages (request_id, sender_id, body, created_at)
@@ -233,6 +240,11 @@ def conversation_for_user(request_id, user_id):
             return "not_found", None
         if row["status"] not in ("pending", "accepted"):
             return "not_active", None
+        db.execute(
+            """UPDATE swap_messages SET read_at = ?
+               WHERE request_id = ? AND sender_id != ? AND read_at IS NULL""",
+            (int(time.time()), request_id, user_id),
+        )
         messages = db.execute(
             """SELECT m.id, m.sender_id, m.body, m.created_at, sender.name AS sender_name
                FROM swap_messages m
@@ -432,7 +444,16 @@ class SkillSwapHandler(BaseHTTPRequestHandler):
                               l.name AS listing_owner_name, requester.name AS requester_name,
                               requester.id AS requester_id,
                               latest_message.body AS last_message,
-                              latest_message.sender_id AS last_message_sender_id
+                              latest_message.sender_id AS last_message_sender_id,
+                              (SELECT unread.body FROM swap_messages unread
+                               WHERE unread.request_id = r.id
+                                 AND unread.sender_id != ?
+                                 AND unread.read_at IS NULL
+                               ORDER BY unread.id DESC LIMIT 1) AS unread_message,
+                              (SELECT COUNT(*) FROM swap_messages unread
+                               WHERE unread.request_id = r.id
+                                 AND unread.sender_id != ?
+                                 AND unread.read_at IS NULL) AS unread_count
                        FROM swap_requests r
                        JOIN listings l ON l.id = r.listing_id
                        JOIN users requester ON requester.id = r.requester_id
@@ -442,7 +463,7 @@ class SkillSwapHandler(BaseHTTPRequestHandler):
                          )
                        WHERE r.requester_id = ? OR l.user_id = ?
                        ORDER BY r.created_at DESC, r.id DESC""",
-                    (user["id"], user["id"]),
+                    (user["id"], user["id"], user["id"], user["id"]),
                 ).fetchall()
                 skills_count = db.execute(
                     "SELECT COUNT(*) AS count FROM listings WHERE user_id = ?",

@@ -111,6 +111,13 @@ class ConversationApiTests(unittest.TestCase):
                     status TEXT NOT NULL DEFAULT 'pending',
                     created_at INTEGER NOT NULL
                 );
+                CREATE TABLE swap_messages (
+                    id INTEGER PRIMARY KEY,
+                    request_id INTEGER NOT NULL REFERENCES swap_requests(id) ON DELETE CASCADE,
+                    sender_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+                    body TEXT NOT NULL,
+                    created_at INTEGER NOT NULL
+                );
                 INSERT INTO users VALUES
                     (1, 'Legacy Owner', 'legacy-owner@example.com', X'00', X'00', 1),
                     (2, 'Legacy Requester', 'legacy-requester@example.com', X'00', X'00', 1);
@@ -152,21 +159,36 @@ class ConversationApiTests(unittest.TestCase):
             message_table = db.execute(
                 "SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'swap_messages'"
             ).fetchone()
+            message_columns = {
+                row["name"] for row in db.execute("PRAGMA table_info(swap_messages)")
+            }
         self.assertEqual(user["name"], "Legacy Owner")
         self.assertEqual(listing["skill"], "Legacy skill")
         self.assertEqual(swap["status"], "accepted")
         self.assertEqual(swap["schedule_status"], "none")
         self.assertIsNotNone(message_table)
+        self.assertIn("read_at", message_columns)
 
     def test_chat_and_meetup_confirmation_require_swap_participation(self):
         inbox = self.owner.get("/api/dashboard").get_json()
         chat = next(item for item in inbox["requests"] if item["id"] == self.request_id)
         self.assertEqual(chat["last_message"], "Thanks for reaching out!")
+        self.assertEqual(chat["unread_count"], 1)
+        self.assertEqual(chat["unread_message"], "I can teach you portrait photography.")
+        requester_inbox = self.requester.get("/api/dashboard").get_json()
+        requester_chat = next(
+            item for item in requester_inbox["requests"] if item["id"] == self.request_id
+        )
+        self.assertEqual(requester_chat["unread_count"], 1)
+        self.assertEqual(requester_chat["unread_message"], "Thanks for reaching out!")
 
         self.assertEqual(
             self.owner.get(f"/api/requests/{self.request_id}/conversation").status_code,
             200,
         )
+        refreshed = self.owner.get("/api/dashboard").get_json()
+        chat = next(item for item in refreshed["requests"] if item["id"] == self.request_id)
+        self.assertEqual(chat["unread_count"], 0)
         self.assertEqual(
             self.outsider.get(f"/api/requests/{self.request_id}/conversation").status_code,
             404,

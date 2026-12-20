@@ -10,7 +10,7 @@ const dashboardDialog = document.querySelector("#dashboard-dialog");
 const conversationDialog = document.querySelector("#conversation-dialog");
 const authButton = document.querySelector("#auth-open");
 const dashboardLink = document.querySelector("#dashboard-link");
-const chatsLink = document.querySelector("#chats-link");
+const inboxLink = document.querySelector("#inbox-link");
 let listings = [];
 let currentUser = null;
 let selectedListing = null;
@@ -137,7 +137,7 @@ async function loadListings() {
 
 function updateSignedInInterface() {
   dashboardLink.hidden = !currentUser;
-  chatsLink.hidden = !currentUser;
+  inboxLink.hidden = !currentUser;
   authButton.textContent = currentUser ? "Offer a skill" : "Sign in";
   if (listings.length) renderListings();
 }
@@ -178,28 +178,44 @@ async function renderDashboard(view = activeDashboardView) {
     currentUser = dashboard.user;
     updateSignedInInterface();
     document.querySelector("#dashboard-title").textContent =
-      view === "chats" ? "My chats." : "My profile.";
-    document.querySelector("#dashboard-greeting").textContent = view === "chats"
-      ? "Open a conversation to message the other person."
-      : `Hi, ${currentUser.name}. Here's your profile and swaps.`;
+      view === "inbox" ? "Inbox." : view === "chats" ? "My chats." : "My profile.";
+    document.querySelector("#dashboard-greeting").textContent = view === "inbox"
+      ? "New messages from your swap partners."
+      : view === "chats"
+        ? "Open a conversation to message the other person."
+        : `Hi, ${currentUser.name}. Here's your profile and swaps.`;
     document.querySelector("#profile-name").textContent = currentUser.name;
     document.querySelector("#profile-email").textContent = currentUser.email;
-    document.querySelector("#profile-card").hidden = view === "chats";
+    document.querySelector("#profile-card").hidden = view !== "profile";
     document.querySelector("#swap-count").textContent = String(dashboard.requests.length);
     document.querySelector("#skill-count").textContent = String(dashboard.skills_count);
+    const activeRequests = dashboard.requests.filter(
+      (request) => ["pending", "accepted"].includes(request.status)
+    );
+    const unreadCount = activeRequests.reduce(
+      (total, request) => total + Number(request.unread_count || 0),
+      0
+    );
+    document.querySelector("#inbox-count").textContent = String(unreadCount);
+    document.querySelector("#inbox-badge").textContent = String(unreadCount);
+    document.querySelector("#inbox-badge").hidden = unreadCount === 0;
     document.querySelectorAll("[data-dashboard-view]").forEach((button) => {
       button.classList.toggle("active", button.dataset.dashboardView === view);
     });
 
-    const visibleRequests = view === "chats"
-      ? dashboard.requests.filter((request) => ["pending", "accepted"].includes(request.status))
-      : dashboard.requests;
+    const visibleRequests = view === "inbox"
+      ? activeRequests.filter((request) => Number(request.unread_count) > 0)
+      : view === "chats"
+        ? activeRequests
+        : dashboard.requests;
     if (visibleRequests.length === 0) {
       const empty = document.createElement("div");
       empty.className = "dashboard-empty";
-      empty.textContent = view === "chats"
-        ? "Messages about swap requests will appear here."
-        : "No requests yet. Find a skill you like and suggest a swap.";
+      empty.textContent = view === "inbox"
+        ? "You're all caught up. New messages will appear here."
+        : view === "chats"
+          ? "Messages about swap requests will appear here."
+          : "No requests yet. Find a skill you like and suggest a swap.";
       requestList.append(empty);
       return;
     }
@@ -211,8 +227,9 @@ async function renderDashboard(view = activeDashboardView) {
       const partnerName = request.direction === "sent"
         ? request.listing_owner_name
         : request.requester_name;
-      const title = document.createElement(view === "chats" ? "button" : "strong");
-      if (view === "chats") {
+      const isChatView = view === "chats" || view === "inbox";
+      const title = document.createElement(isChatView ? "button" : "strong");
+      if (isChatView) {
         title.className = "chat-profile-link";
         title.type = "button";
         title.dataset.openConversation = String(request.id);
@@ -221,12 +238,15 @@ async function renderDashboard(view = activeDashboardView) {
         title.textContent = request.skill;
       }
       const subtitle = document.createElement("small");
-      if (view === "chats") {
-        const sender = request.last_message_sender_id === currentUser.id
-          ? "You: "
-          : `${partnerName}: `;
+      if (isChatView) {
+        const preview = view === "inbox" ? request.unread_message : request.last_message;
+        const sender = view === "inbox"
+          ? `${partnerName}: `
+          : request.last_message_sender_id === currentUser.id
+            ? "You: "
+            : `${partnerName}: `;
         subtitle.textContent =
-          `${request.skill} · ${sender}${request.last_message || request.note}`;
+          `${request.skill} · ${sender}${preview || request.note}`;
       } else {
         subtitle.textContent = request.direction === "sent"
           ? `To ${request.listing_owner_name} · You offer ${request.offered_skill} · ${request.note}`
@@ -252,14 +272,20 @@ async function renderDashboard(view = activeDashboardView) {
         });
       }
 
-      if (view === "chats" && ["pending", "accepted"].includes(request.status)) {
+      if (isChatView && ["pending", "accepted"].includes(request.status)) {
         const button = document.createElement("button");
         button.className = "request-action";
         button.type = "button";
         button.dataset.openConversation = String(request.id);
         button.textContent = "Open chat";
         actions.append(button);
-      } else if (view !== "chats" && request.status === "pending") {
+        if (Number(request.unread_count) > 0) {
+          const unread = document.createElement("span");
+          unread.className = "request-unread";
+          unread.textContent = `${request.unread_count} new`;
+          actions.append(unread);
+        }
+      } else if (!isChatView && request.status === "pending") {
         if (request.direction === "sent") {
           const button = document.createElement("button");
           button.className = "request-action";
@@ -275,7 +301,7 @@ async function renderDashboard(view = activeDashboardView) {
         messageButton.dataset.openConversation = String(request.id);
         messageButton.textContent = "Message";
         actions.append(messageButton);
-      } else if (view !== "chats" && request.status === "accepted") {
+      } else if (!isChatView && request.status === "accepted") {
         const button = document.createElement("button");
         button.className = "request-action";
         button.type = "button";
@@ -524,7 +550,7 @@ document.querySelector("#request-form").addEventListener("submit", async (event)
   setMessage("request-error", "");
   const formData = new FormData(form);
   try {
-    await api("/api/requests", {
+    const createdRequest = await api("/api/requests", {
       method: "POST",
       body: JSON.stringify({
         listing_id: selectedListing.id,
@@ -536,7 +562,8 @@ document.querySelector("#request-form").addEventListener("submit", async (event)
     form.reset();
     requestDialog.close();
     dashboardDialog.showModal();
-    await renderDashboard();
+    await renderDashboard("chats");
+    await openConversation(createdRequest.id);
   } catch (error) {
     setMessage("request-error", error.message);
   }
@@ -576,10 +603,10 @@ dashboardLink.addEventListener("click", async (event) => {
   await renderDashboard("profile");
 });
 
-chatsLink.addEventListener("click", async (event) => {
+inboxLink.addEventListener("click", async (event) => {
   event.preventDefault();
   dashboardDialog.showModal();
-  await renderDashboard("chats");
+  await renderDashboard("inbox");
 });
 
 document.querySelectorAll("[data-dashboard-view]").forEach((button) => {
@@ -703,6 +730,7 @@ document.querySelectorAll("dialog").forEach((dialog) => {
 
 conversationDialog.addEventListener("close", () => {
   activeConversationId = null;
+  if (dashboardDialog.open && currentUser) void renderDashboard();
 });
 
 initialize();
