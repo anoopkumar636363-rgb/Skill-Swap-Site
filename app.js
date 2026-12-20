@@ -238,21 +238,27 @@ async function renderDashboard(view = activeDashboardView) {
         title.textContent = request.skill;
       }
       const subtitle = document.createElement("small");
+      let inboxPreview = null;
       if (isChatView) {
-        const preview = view === "inbox" ? request.unread_message : request.last_message;
-        const sender = view === "inbox"
-          ? `${partnerName}: `
-          : request.last_message_sender_id === currentUser.id
+        if (view === "inbox") {
+          subtitle.textContent = `${request.skill} · New message`;
+          inboxPreview = document.createElement("p");
+          inboxPreview.className = "inbox-message-preview";
+          inboxPreview.textContent = request.unread_message || request.note;
+        } else {
+          const sender = request.last_message_sender_id === currentUser.id
             ? "You: "
             : `${partnerName}: `;
-        subtitle.textContent =
-          `${request.skill} · ${sender}${preview || request.note}`;
+          subtitle.textContent =
+            `${request.skill} · ${sender}${request.last_message || request.note}`;
+        }
       } else {
         subtitle.textContent = request.direction === "sent"
           ? `To ${request.listing_owner_name} · You offer ${request.offered_skill} · ${request.note}`
           : `From ${request.requester_name} · Offers ${request.offered_skill} · ${request.note}`;
       }
       details.append(title, subtitle);
+      if (inboxPreview) details.append(inboxPreview);
       const actions = document.createElement("div");
       actions.className = "request-actions";
       const status = document.createElement("span");
