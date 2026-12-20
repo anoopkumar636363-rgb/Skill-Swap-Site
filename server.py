@@ -9,6 +9,7 @@ import secrets
 import sqlite3
 import time
 from contextlib import contextmanager
+from datetime import datetime, timezone
 from http import HTTPStatus
 from http.cookies import SimpleCookie
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -114,16 +115,47 @@ def initialize_database():
                 note TEXT NOT NULL,
                 status TEXT NOT NULL DEFAULT 'pending'
                     CHECK(status IN ('pending', 'accepted', 'declined', 'cancelled')),
+                created_at INTEGER NOT NULL,
+                scheduled_at TEXT,
+                meeting_location TEXT,
+                schedule_status TEXT NOT NULL DEFAULT 'none'
+                    CHECK(schedule_status IN ('none', 'pending', 'confirmed')),
+                schedule_by INTEGER REFERENCES users(id)
+            );
+            CREATE TABLE IF NOT EXISTS swap_messages (
+                id INTEGER PRIMARY KEY,
+                request_id INTEGER NOT NULL REFERENCES swap_requests(id) ON DELETE CASCADE,
+                sender_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+                body TEXT NOT NULL,
                 created_at INTEGER NOT NULL
             );
             CREATE INDEX IF NOT EXISTS sessions_expiry ON sessions(expires_at);
             CREATE INDEX IF NOT EXISTS listings_created ON listings(created_at DESC);
             CREATE INDEX IF NOT EXISTS swap_requests_user ON swap_requests(requester_id, status);
+            CREATE INDEX IF NOT EXISTS swap_messages_request ON swap_messages(request_id, id);
             CREATE UNIQUE INDEX IF NOT EXISTS one_active_swap_request
                 ON swap_requests(listing_id, requester_id)
                 WHERE status IN ('pending', 'accepted');
             """
         )
+
+        request_columns = {
+            row["name"] for row in db.execute("PRAGMA table_info(swap_requests)")
+        }
+        migrations = {
+            "scheduled_at": "TEXT",
+            "meeting_location": "TEXT",
+            "schedule_status": (
+                "TEXT NOT NULL DEFAULT 'none' "
+                "CHECK(schedule_status IN ('none', 'pending', 'confirmed'))"
+            ),
+            "schedule_by": "INTEGER REFERENCES users(id)",
+        }
+        for column, definition in migrations.items():
+            if column not in request_columns:
+                db.execute(
+                    f"ALTER TABLE swap_requests ADD COLUMN {column} {definition}"
+                )
 
         if DEMO_ENABLED:
             demo = db.execute("SELECT id FROM users WHERE email = ?", (DEMO_EMAIL,)).fetchone()
@@ -153,6 +185,53 @@ def initialize_database():
                    VALUES (NULL, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
                 [(*item, now) for item in SEED_LISTINGS],
             )
+
+
+def normalize_schedule_time(value):
+    if not isinstance(value, str) or len(value) > 40:
+        return None
+    try:
+        scheduled = datetime.fromisoformat(value.replace("Z", "+00:00"))
+    except ValueError:
+        return None
+    if scheduled.tzinfo is None or scheduled.utcoffset() is None:
+        return None
+    scheduled = scheduled.astimezone(timezone.utc)
+    if scheduled <= datetime.now(timezone.utc):
+        return None
+    return scheduled.isoformat(timespec="seconds").replace("+00:00", "Z")
+
+
+def conversation_for_user(request_id, user_id):
+    with connect_db() as db:
+        row = db.execute(
+            """SELECT r.id, r.status, r.requester_id, r.offered_skill, r.note,
+                      r.scheduled_at, r.meeting_location, r.schedule_status, r.schedule_by,
+                      l.skill, l.user_id AS listing_owner_id, l.name AS listing_owner_name,
+                      requester.name AS requester_name, schedule_user.name AS schedule_by_name
+               FROM swap_requests r
+               JOIN listings l ON l.id = r.listing_id
+               JOIN users requester ON requester.id = r.requester_id
+               LEFT JOIN users schedule_user ON schedule_user.id = r.schedule_by
+               WHERE r.id = ?""",
+            (request_id,),
+        ).fetchone()
+        if (
+            row is None
+            or user_id not in (row["requester_id"], row["listing_owner_id"])
+        ):
+            return "not_found", None
+        if row["status"] != "accepted":
+            return "not_accepted", None
+        messages = db.execute(
+            """SELECT m.id, m.sender_id, m.body, m.created_at, sender.name AS sender_name
+               FROM swap_messages m
+               JOIN users sender ON sender.id = m.sender_id
+               WHERE m.request_id = ? ORDER BY m.id""",
+            (request_id,),
+        ).fetchall()
+    return "ok", {"request": dict(row), "messages": [dict(message) for message in messages]}
+
 
 class SkillSwapHandler(BaseHTTPRequestHandler):
     server_version = "SkillSwap/1.0"
@@ -364,6 +443,20 @@ class SkillSwapHandler(BaseHTTPRequestHandler):
             )
             return
 
+        conversation_id = self._request_id_from_path(path, "/conversation")
+        if conversation_id is not None:
+            user = self._require_user()
+            if user is None:
+                return
+            result, payload = conversation_for_user(conversation_id, user["id"])
+            if result == "not_found":
+                self._error(HTTPStatus.NOT_FOUND, "Swap conversation not found.")
+            elif result == "not_accepted":
+                self._error(HTTPStatus.CONFLICT, "Chat is available after a swap is accepted.")
+            else:
+                self._send_json(HTTPStatus.OK, payload)
+            return
+
         self._error(HTTPStatus.NOT_FOUND, "Not found.")
 
     def do_POST(self):
@@ -386,6 +479,10 @@ class SkillSwapHandler(BaseHTTPRequestHandler):
             self._create_listing(data)
         elif path == "/api/requests":
             self._create_request(data)
+        elif (request_id := self._request_id_from_path(path, "/messages")) is not None:
+            self._create_message(request_id, data)
+        elif (request_id := self._request_id_from_path(path, "/schedule")) is not None:
+            self._propose_schedule(request_id, data)
         else:
             self._error(HTTPStatus.NOT_FOUND, "Not found.")
 
@@ -403,6 +500,11 @@ class SkillSwapHandler(BaseHTTPRequestHandler):
             request_id = path[len(prefix):-len("/respond")].strip("/")
             if request_id.isdigit():
                 self._respond_to_request(int(request_id), data)
+                return
+        if path.startswith(prefix) and path.endswith("/schedule/accept"):
+            request_id = path[len(prefix):-len("/schedule/accept")].strip("/")
+            if request_id.isdigit():
+                self._accept_schedule(int(request_id))
                 return
         self._error(HTTPStatus.NOT_FOUND, "Not found.")
 
@@ -591,6 +693,105 @@ class SkillSwapHandler(BaseHTTPRequestHandler):
             self._error(HTTPStatus.CONFLICT, "That request cannot be updated.")
             return
         self._send_json(HTTPStatus.OK, {"ok": True})
+
+    def _create_message(self, request_id, data):
+        user = self._require_user()
+        if user is None:
+            return
+        body = self._clean_text(data.get("message"), "Message", 1, 1000)
+        if body is None:
+            self._error(HTTPStatus.BAD_REQUEST, "Message must be 1 to 1000 characters.")
+            return
+        with connect_db() as db:
+            swap = db.execute(
+                """SELECT r.status, r.requester_id, l.user_id AS listing_owner_id
+                   FROM swap_requests r JOIN listings l ON l.id = r.listing_id
+                   WHERE r.id = ?""",
+                (request_id,),
+            ).fetchone()
+            if swap is None or user["id"] not in (swap["requester_id"], swap["listing_owner_id"]):
+                self._error(HTTPStatus.NOT_FOUND, "Swap conversation not found.")
+                return
+            if swap["status"] != "accepted":
+                self._error(HTTPStatus.CONFLICT, "Chat is available after a swap is accepted.")
+                return
+            cursor = db.execute(
+                """INSERT INTO swap_messages (request_id, sender_id, body, created_at)
+                   VALUES (?, ?, ?, ?)""",
+                (request_id, user["id"], body, int(time.time())),
+            )
+        self._send_json(HTTPStatus.CREATED, {"id": cursor.lastrowid})
+
+    def _propose_schedule(self, request_id, data):
+        user = self._require_user()
+        if user is None:
+            return
+        scheduled_at = normalize_schedule_time(data.get("starts_at"))
+        location = self._clean_text(data.get("location"), "Meeting place", 2, 150)
+        if scheduled_at is None:
+            self._error(HTTPStatus.BAD_REQUEST, "Choose a future date and time.")
+            return
+        if location is None:
+            self._error(HTTPStatus.BAD_REQUEST, "Enter a meeting place or video-call link.")
+            return
+        with connect_db() as db:
+            swap = db.execute(
+                """SELECT r.status, r.requester_id, l.user_id AS listing_owner_id
+                   FROM swap_requests r JOIN listings l ON l.id = r.listing_id
+                   WHERE r.id = ?""",
+                (request_id,),
+            ).fetchone()
+            if swap is None or user["id"] not in (swap["requester_id"], swap["listing_owner_id"]):
+                self._error(HTTPStatus.NOT_FOUND, "Swap conversation not found.")
+                return
+            if swap["status"] != "accepted":
+                self._error(HTTPStatus.CONFLICT, "A meetup can be proposed after a swap is accepted.")
+                return
+            db.execute(
+                """UPDATE swap_requests
+                   SET scheduled_at = ?, meeting_location = ?, schedule_status = 'pending',
+                       schedule_by = ?
+                   WHERE id = ?""",
+                (scheduled_at, location, user["id"], request_id),
+            )
+        self._send_json(HTTPStatus.OK, {"ok": True})
+
+    def _accept_schedule(self, request_id):
+        user = self._require_user()
+        if user is None:
+            return
+        with connect_db() as db:
+            swap = db.execute(
+                """SELECT r.status, r.schedule_status, r.schedule_by, r.requester_id,
+                          l.user_id AS listing_owner_id
+                   FROM swap_requests r JOIN listings l ON l.id = r.listing_id
+                   WHERE r.id = ?""",
+                (request_id,),
+            ).fetchone()
+            if swap is None or user["id"] not in (swap["requester_id"], swap["listing_owner_id"]):
+                self._error(HTTPStatus.NOT_FOUND, "Swap conversation not found.")
+                return
+            if (
+                swap["status"] != "accepted"
+                or swap["schedule_status"] != "pending"
+                or swap["schedule_by"] == user["id"]
+            ):
+                self._error(HTTPStatus.CONFLICT, "Only the other person can confirm a proposed meetup.")
+                return
+            db.execute(
+                """UPDATE swap_requests SET schedule_status = 'confirmed'
+                   WHERE id = ?""",
+                (request_id,),
+            )
+        self._send_json(HTTPStatus.OK, {"ok": True})
+
+    @staticmethod
+    def _request_id_from_path(path, suffix):
+        prefix = "/api/requests/"
+        if not path.startswith(prefix) or not path.endswith(suffix):
+            return None
+        value = path[len(prefix):-len(suffix)].strip("/")
+        return int(value) if value.isdigit() else None
 
     @staticmethod
     def _clean_text(value, label, minimum, maximum):

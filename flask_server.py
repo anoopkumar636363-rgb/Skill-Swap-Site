@@ -382,5 +382,120 @@ def cancel_request(request_id):
     return jsonify({"ok": True})
 
 
+@app.get("/api/requests/<int:request_id>/conversation")
+def get_conversation(request_id):
+    user, error = require_user()
+    if error:
+        return error
+    result, payload = core.conversation_for_user(request_id, user["id"])
+    if result == "not_found":
+        return json_error("Swap conversation not found.", HTTPStatus.NOT_FOUND)
+    if result == "not_accepted":
+        return json_error("Chat is available after a swap is accepted.", HTTPStatus.CONFLICT)
+    return jsonify(payload)
+
+
+@app.post("/api/requests/<int:request_id>/messages")
+def send_message(request_id):
+    user, error = require_user()
+    if error:
+        return error
+    data = json_body()
+    if data is None:
+        return json_error("Request body must be a JSON object.", HTTPStatus.BAD_REQUEST)
+    body = clean_text(data.get("message"), 1, 1000)
+    if body is None:
+        return json_error("Message must be 1 to 1000 characters.", HTTPStatus.BAD_REQUEST)
+    with core.connect_db() as db:
+        swap = db.execute(
+            """SELECT r.status, r.requester_id, l.user_id AS listing_owner_id
+               FROM swap_requests r JOIN listings l ON l.id = r.listing_id
+               WHERE r.id = ?""",
+            (request_id,),
+        ).fetchone()
+        if swap is None or user["id"] not in (swap["requester_id"], swap["listing_owner_id"]):
+            return json_error("Swap conversation not found.", HTTPStatus.NOT_FOUND)
+        if swap["status"] != "accepted":
+            return json_error("Chat is available after a swap is accepted.", HTTPStatus.CONFLICT)
+        cursor = db.execute(
+            """INSERT INTO swap_messages (request_id, sender_id, body, created_at)
+               VALUES (?, ?, ?, ?)""",
+            (request_id, user["id"], body, int(time.time())),
+        )
+        message_id = cursor.lastrowid
+    response = jsonify({"id": message_id})
+    response.status_code = HTTPStatus.CREATED
+    return response
+
+
+@app.post("/api/requests/<int:request_id>/schedule")
+def propose_schedule(request_id):
+    user, error = require_user()
+    if error:
+        return error
+    data = json_body()
+    if data is None:
+        return json_error("Request body must be a JSON object.", HTTPStatus.BAD_REQUEST)
+    scheduled_at = core.normalize_schedule_time(data.get("starts_at"))
+    location = clean_text(data.get("location"), 2, 150)
+    if scheduled_at is None:
+        return json_error("Choose a future date and time.", HTTPStatus.BAD_REQUEST)
+    if location is None:
+        return json_error("Enter a meeting place or video-call link.", HTTPStatus.BAD_REQUEST)
+    with core.connect_db() as db:
+        swap = db.execute(
+            """SELECT r.status, r.requester_id, l.user_id AS listing_owner_id
+               FROM swap_requests r JOIN listings l ON l.id = r.listing_id
+               WHERE r.id = ?""",
+            (request_id,),
+        ).fetchone()
+        if swap is None or user["id"] not in (swap["requester_id"], swap["listing_owner_id"]):
+            return json_error("Swap conversation not found.", HTTPStatus.NOT_FOUND)
+        if swap["status"] != "accepted":
+            return json_error(
+                "A meetup can be proposed after a swap is accepted.",
+                HTTPStatus.CONFLICT,
+            )
+        db.execute(
+            """UPDATE swap_requests
+               SET scheduled_at = ?, meeting_location = ?, schedule_status = 'pending',
+                   schedule_by = ?
+               WHERE id = ?""",
+            (scheduled_at, location, user["id"], request_id),
+        )
+    return jsonify({"ok": True})
+
+
+@app.patch("/api/requests/<int:request_id>/schedule/accept")
+def accept_schedule(request_id):
+    user, error = require_user()
+    if error:
+        return error
+    with core.connect_db() as db:
+        swap = db.execute(
+            """SELECT r.status, r.schedule_status, r.schedule_by, r.requester_id,
+                      l.user_id AS listing_owner_id
+               FROM swap_requests r JOIN listings l ON l.id = r.listing_id
+               WHERE r.id = ?""",
+            (request_id,),
+        ).fetchone()
+        if swap is None or user["id"] not in (swap["requester_id"], swap["listing_owner_id"]):
+            return json_error("Swap conversation not found.", HTTPStatus.NOT_FOUND)
+        if (
+            swap["status"] != "accepted"
+            or swap["schedule_status"] != "pending"
+            or swap["schedule_by"] == user["id"]
+        ):
+            return json_error(
+                "Only the other person can confirm a proposed meetup.",
+                HTTPStatus.CONFLICT,
+            )
+        db.execute(
+            "UPDATE swap_requests SET schedule_status = 'confirmed' WHERE id = ?",
+            (request_id,),
+        )
+    return jsonify({"ok": True})
+
+
 if __name__ == "__main__":
     app.run(host=core.HOST, port=core.PORT, debug=False, threaded=True)

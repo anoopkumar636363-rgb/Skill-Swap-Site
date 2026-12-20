@@ -7,11 +7,14 @@ const loginDialog = document.querySelector("#login-dialog");
 const offerDialog = document.querySelector("#offer-dialog");
 const requestDialog = document.querySelector("#request-dialog");
 const dashboardDialog = document.querySelector("#dashboard-dialog");
+const conversationDialog = document.querySelector("#conversation-dialog");
 const authButton = document.querySelector("#auth-open");
 const dashboardLink = document.querySelector("#dashboard-link");
 let listings = [];
 let currentUser = null;
 let selectedListing = null;
+let activeConversationId = null;
+let refreshingConversation = false;
 let activeCategory = "All";
 let demoLoginEnabled = false;
 
@@ -219,6 +222,13 @@ async function renderDashboard() {
         button.dataset.status = "cancel";
         button.textContent = "Cancel";
         actions.append(button);
+      } else if (request.status === "accepted") {
+        const button = document.createElement("button");
+        button.className = "request-action";
+        button.type = "button";
+        button.dataset.openConversation = String(request.id);
+        button.textContent = "Chat & schedule";
+        actions.append(button);
       }
 
       item.append(details, actions);
@@ -230,6 +240,97 @@ async function renderDashboard() {
     message.textContent = `Couldn't load your swaps: ${error.message}`;
     requestList.append(message);
   }
+}
+
+function localDateTimeValue(date) {
+  const localDate = new Date(date.getTime() - date.getTimezoneOffset() * 60_000);
+  return localDate.toISOString().slice(0, 16);
+}
+
+function renderSchedule(request) {
+  const summary = document.querySelector("#schedule-summary");
+  const confirmButton = document.querySelector("#confirm-schedule");
+  summary.replaceChildren();
+
+  const heading = document.createElement("strong");
+  const detail = document.createElement("span");
+  if (request.schedule_status === "none") {
+    heading.textContent = "No meetup time yet";
+    detail.textContent = "Propose a time below, then the other person can confirm it.";
+  } else {
+    const date = new Date(request.scheduled_at);
+    heading.textContent = request.schedule_status === "confirmed"
+      ? "Meetup confirmed"
+      : "Meetup time proposed";
+    detail.textContent =
+      `${date.toLocaleString()} · ${request.meeting_location} · Proposed by ${request.schedule_by_name}`;
+    if (request.schedule_status === "pending" && request.schedule_by !== currentUser.id) {
+      detail.textContent += " · Confirm below or propose another time.";
+    } else if (request.schedule_status === "pending") {
+      detail.textContent += " · Waiting for the other person to confirm.";
+    }
+  }
+  summary.append(heading, detail);
+  confirmButton.hidden =
+    request.schedule_status !== "pending" || request.schedule_by === currentUser.id;
+}
+
+async function renderConversation(requestId, forceScroll = false) {
+  const messages = document.querySelector("#message-list");
+  const shouldScroll = forceScroll ||
+    messages.scrollHeight - messages.scrollTop - messages.clientHeight < 48;
+  try {
+    const data = await api(`/api/requests/${requestId}/conversation`);
+    if (!conversationDialog.open || requestId !== activeConversationId) return;
+    const swap = data.request;
+    document.querySelector("#conversation-title").textContent = swap.skill;
+    document.querySelector("#conversation-subtitle").textContent =
+      `Swap with ${swap.requester_id === currentUser.id ? swap.listing_owner_name : swap.requester_name}`;
+    renderSchedule(swap);
+
+    messages.replaceChildren();
+    if (data.messages.length === 0) {
+      const empty = document.createElement("div");
+      empty.className = "chat-empty";
+      empty.textContent = "No messages yet. Say hello and plan your swap.";
+      messages.append(empty);
+    } else {
+      data.messages.forEach((message) => {
+        const bubble = document.createElement("article");
+        bubble.className = message.sender_id === currentUser.id
+          ? "chat-message own"
+          : "chat-message";
+        const sender = document.createElement("strong");
+        sender.textContent = message.sender_id === currentUser.id ? "You" : message.sender_name;
+        const body = document.createElement("p");
+        body.textContent = message.body;
+        const sentAt = document.createElement("time");
+        sentAt.dateTime = new Date(message.created_at * 1000).toISOString();
+        sentAt.textContent = new Date(message.created_at * 1000).toLocaleString();
+        bubble.append(sender, body, sentAt);
+        messages.append(bubble);
+      });
+    }
+    if (shouldScroll) messages.scrollTop = messages.scrollHeight;
+  } catch (error) {
+    messages.replaceChildren();
+    const failure = document.createElement("div");
+    failure.className = "chat-empty";
+    failure.textContent = `Couldn't load this conversation: ${error.message}`;
+    messages.append(failure);
+  }
+}
+
+async function openConversation(requestId) {
+  activeConversationId = requestId;
+  document.querySelector("#message-form").reset();
+  document.querySelector("#schedule-form").reset();
+  document.querySelector("#schedule-time").min =
+    localDateTimeValue(new Date(Date.now() + 60_000));
+  setMessage("message-error", "");
+  setMessage("schedule-error", "");
+  conversationDialog.showModal();
+  await renderConversation(requestId, true);
 }
 
 async function initialize() {
@@ -412,6 +513,11 @@ dashboardLink.addEventListener("click", async (event) => {
 });
 
 document.querySelector("#request-list").addEventListener("click", async (event) => {
+  const conversationButton = event.target.closest("button[data-open-conversation]");
+  if (conversationButton) {
+    await openConversation(Number(conversationButton.dataset.openConversation));
+    return;
+  }
   const button = event.target.closest("button[data-request-id]");
   if (!button) return;
   button.disabled = true;
@@ -431,6 +537,65 @@ document.querySelector("#request-list").addEventListener("click", async (event) 
     message.className = "dashboard-empty";
     message.textContent = error.message;
     document.querySelector("#request-list").prepend(message);
+  }
+});
+
+document.querySelector("#message-form").addEventListener("submit", async (event) => {
+  event.preventDefault();
+  const form = event.currentTarget;
+  const formData = new FormData(form);
+  setMessage("message-error", "");
+  try {
+    await api(`/api/requests/${activeConversationId}/messages`, {
+      method: "POST",
+      body: JSON.stringify({ message: formData.get("message") })
+    });
+    form.reset();
+    await renderConversation(activeConversationId, true);
+  } catch (error) {
+    setMessage("message-error", error.message);
+  }
+});
+
+document.querySelector("#schedule-form").addEventListener("submit", async (event) => {
+  event.preventDefault();
+  const form = event.currentTarget;
+  const startsAt = document.querySelector("#schedule-time").value;
+  const localDate = new Date(startsAt);
+  if (!startsAt || Number.isNaN(localDate.getTime()) || localDate.getTime() <= Date.now()) {
+    setMessage("schedule-error", "Choose a future date and time.");
+    return;
+  }
+  const formData = new FormData(form);
+  setMessage("schedule-error", "");
+  try {
+    await api(`/api/requests/${activeConversationId}/schedule`, {
+      method: "POST",
+      body: JSON.stringify({
+        starts_at: localDate.toISOString(),
+        location: formData.get("location")
+      })
+    });
+    await renderConversation(activeConversationId);
+  } catch (error) {
+    setMessage("schedule-error", error.message);
+  }
+});
+
+document.querySelector("#confirm-schedule").addEventListener("click", async (event) => {
+  const button = event.currentTarget;
+  button.disabled = true;
+  setMessage("schedule-error", "");
+  try {
+    await api(`/api/requests/${activeConversationId}/schedule/accept`, {
+      method: "PATCH",
+      body: JSON.stringify({})
+    });
+    await renderConversation(activeConversationId);
+  } catch (error) {
+    setMessage("schedule-error", error.message);
+  } finally {
+    button.disabled = false;
   }
 });
 
@@ -460,8 +625,22 @@ document.querySelectorAll("dialog").forEach((dialog) => {
   });
 });
 
+conversationDialog.addEventListener("close", () => {
+  activeConversationId = null;
+});
+
 initialize();
 window.setInterval(async () => {
   await loadListings();
   if (dashboardDialog.open && currentUser) await renderDashboard();
 }, 15_000);
+window.setInterval(async () => {
+  if (conversationDialog.open && activeConversationId !== null && !refreshingConversation) {
+    refreshingConversation = true;
+    try {
+      await renderConversation(activeConversationId);
+    } finally {
+      refreshingConversation = false;
+    }
+  }
+}, 5_000);
