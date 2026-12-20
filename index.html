@@ -278,6 +278,12 @@
       .auth-tabs { display: grid; grid-template-columns: repeat(2, 1fr); gap: 7px; margin-top: 21px; }
       .auth-tab { min-height: 38px; border: 1px solid var(--line); border-radius: 8px; background: transparent; color: var(--muted); font-size: 12px; font-weight: 650; }
       .auth-tab.active { border-color: var(--green); background: #edf2e8; color: var(--green); }
+      .profile-card { display: grid; gap: 3px; margin-top: 16px; padding: 14px; border: 1px solid var(--line); border-radius: 10px; background: var(--white); }
+      .profile-card strong { color: var(--green); font-size: 14px; }
+      .profile-card small { color: var(--muted); font-size: 12px; }
+      .dashboard-tabs { display: flex; gap: 8px; margin-top: 16px; }
+      .dashboard-tab { flex: 1; min-height: 37px; border: 1px solid var(--line); border-radius: 8px; background: transparent; color: var(--muted); font-size: 12px; font-weight: 650; }
+      .dashboard-tab.active { border-color: var(--green); background: #edf2e8; color: var(--green); }
       .dashboard-stats { display: grid; grid-template-columns: repeat(2, 1fr); gap: 10px; margin: 20px 0; }
       .stat { padding: 13px; border-radius: 10px; background: #f1f3eb; }
       .stat strong { display: block; color: var(--green); font-family: var(--serif); font-size: 24px; font-weight: 500; }
@@ -322,10 +328,12 @@
       @media (max-width: 520px) {
         .shell { width: min(100% - 32px, 1120px); }
         header { height: 66px; }
-        nav { gap: 14px; }
+        .brand { gap: 7px; font-size: 16px; }
+        .brand-mark { width: 30px; height: 30px; }
+        nav { gap: 7px; }
         nav a { display: none; }
-        nav a#dashboard-link:not([hidden]) { display: inline-flex; font-size: 11px; }
-        nav .button { min-height: 38px; padding: 0 12px; font-size: 12px; }
+        nav a#dashboard-link:not([hidden]), nav a#chats-link:not([hidden]) { display: inline-flex; font-size: 10px; white-space: nowrap; }
+        nav .button { min-height: 36px; padding: 0 8px; font-size: 11px; white-space: nowrap; }
         .hero { padding-top: 48px; }
         h1 { font-size: 52px; }
         .hero-copy { font-size: 15px; }
@@ -348,7 +356,8 @@
       <nav aria-label="Main navigation">
         <a href="#discover">Discover</a>
         <a href="#how-it-works">How it works</a>
-        <a id="dashboard-link" href="#" hidden>My swaps</a>
+        <a id="dashboard-link" href="#" hidden>My Profile</a>
+        <a id="chats-link" href="#" hidden>My Chats</a>
         <button id="auth-open" class="button" type="button">Sign in</button>
       </nav>
     </header>
@@ -525,17 +534,25 @@
       <div class="dialog-content">
         <div class="dialog-header">
           <div>
-            <h2 id="dashboard-title">My swaps.</h2>
+            <h2 id="dashboard-title">My profile.</h2>
             <p id="dashboard-greeting">Your little corner of the community.</p>
           </div>
-          <button class="close-button" type="button" data-close aria-label="Close my swaps">×</button>
+          <button class="close-button" type="button" data-close aria-label="Close profile">×</button>
+        </div>
+        <div class="dashboard-tabs" aria-label="Profile sections">
+          <button class="dashboard-tab active" type="button" data-dashboard-view="profile">My profile</button>
+          <button class="dashboard-tab" type="button" data-dashboard-view="chats">My chats</button>
+        </div>
+        <div id="profile-card" class="profile-card">
+          <strong id="profile-name"></strong>
+          <small id="profile-email"></small>
         </div>
         <div class="dashboard-stats">
           <div class="stat"><strong id="swap-count">0</strong><span>Swap requests</span></div>
           <div class="stat"><strong id="skill-count">0</strong><span>Skills shared</span></div>
         </div>
         <div id="request-list" class="request-list"></div>
-        <button id="sign-out" class="button button-outline form-submit" type="button">Sign out of demo</button>
+        <button id="sign-out" class="button button-outline form-submit" type="button">Sign out</button>
       </div>
     </dialog>
 

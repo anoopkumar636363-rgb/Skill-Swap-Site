@@ -10,11 +10,13 @@ const dashboardDialog = document.querySelector("#dashboard-dialog");
 const conversationDialog = document.querySelector("#conversation-dialog");
 const authButton = document.querySelector("#auth-open");
 const dashboardLink = document.querySelector("#dashboard-link");
+const chatsLink = document.querySelector("#chats-link");
 let listings = [];
 let currentUser = null;
 let selectedListing = null;
 let activeConversationId = null;
 let refreshingConversation = false;
+let activeDashboardView = "profile";
 let activeCategory = "All";
 let demoLoginEnabled = false;
 
@@ -135,6 +137,7 @@ async function loadListings() {
 
 function updateSignedInInterface() {
   dashboardLink.hidden = !currentUser;
+  chatsLink.hidden = !currentUser;
   authButton.textContent = currentUser ? "Offer a skill" : "Sign in";
   if (listings.length) renderListings();
 }
@@ -166,27 +169,42 @@ function setAuthMode(mode) {
   setMessage("register-error", "");
 }
 
-async function renderDashboard() {
+async function renderDashboard(view = activeDashboardView) {
+  activeDashboardView = view;
   const requestList = document.querySelector("#request-list");
   requestList.replaceChildren();
   try {
     const dashboard = await api("/api/dashboard");
     currentUser = dashboard.user;
     updateSignedInInterface();
-    document.querySelector("#dashboard-greeting").textContent =
-      `Hi, ${currentUser.name}. Here's what you're sharing.`;
+    document.querySelector("#dashboard-title").textContent =
+      view === "chats" ? "My chats." : "My profile.";
+    document.querySelector("#dashboard-greeting").textContent = view === "chats"
+      ? "Your accepted swaps, ready to chat and plan."
+      : `Hi, ${currentUser.name}. Here's your profile and swaps.`;
+    document.querySelector("#profile-name").textContent = currentUser.name;
+    document.querySelector("#profile-email").textContent = currentUser.email;
+    document.querySelector("#profile-card").hidden = view === "chats";
     document.querySelector("#swap-count").textContent = String(dashboard.requests.length);
     document.querySelector("#skill-count").textContent = String(dashboard.skills_count);
+    document.querySelectorAll("[data-dashboard-view]").forEach((button) => {
+      button.classList.toggle("active", button.dataset.dashboardView === view);
+    });
 
-    if (dashboard.requests.length === 0) {
+    const visibleRequests = view === "chats"
+      ? dashboard.requests.filter((request) => request.status === "accepted")
+      : dashboard.requests;
+    if (visibleRequests.length === 0) {
       const empty = document.createElement("div");
       empty.className = "dashboard-empty";
-      empty.textContent = "No requests yet. Find a skill you like and suggest a swap.";
+      empty.textContent = view === "chats"
+        ? "Accepted swaps will appear here. Open a chat to plan your exchange."
+        : "No requests yet. Find a skill you like and suggest a swap.";
       requestList.append(empty);
       return;
     }
 
-    dashboard.requests.forEach((request) => {
+    visibleRequests.forEach((request) => {
       const item = document.createElement("div");
       item.className = "request-item";
       const details = document.createElement("div");
@@ -509,7 +527,19 @@ document.querySelector("#offer-form").addEventListener("submit", async (event) =
 dashboardLink.addEventListener("click", async (event) => {
   event.preventDefault();
   dashboardDialog.showModal();
-  await renderDashboard();
+  await renderDashboard("profile");
+});
+
+chatsLink.addEventListener("click", async (event) => {
+  event.preventDefault();
+  dashboardDialog.showModal();
+  await renderDashboard("chats");
+});
+
+document.querySelectorAll("[data-dashboard-view]").forEach((button) => {
+  button.addEventListener("click", async () => {
+    await renderDashboard(button.dataset.dashboardView);
+  });
 });
 
 document.querySelector("#request-list").addEventListener("click", async (event) => {
