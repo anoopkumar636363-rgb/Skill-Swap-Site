@@ -53,6 +53,19 @@ class ConversationApiTests(unittest.TestCase):
         )
         self.assertEqual(request.status_code, 201)
         self.request_id = request.get_json()["id"]
+        pending_chat = self.requester.get(
+            f"/api/requests/{self.request_id}/conversation"
+        )
+        self.assertEqual(pending_chat.status_code, 200)
+        self.assertEqual(
+            pending_chat.get_json()["messages"][0]["body"],
+            "I can teach you portrait photography.",
+        )
+        reply = self.owner.post(
+            f"/api/requests/{self.request_id}/messages",
+            json={"message": "Thanks for reaching out!"},
+        )
+        self.assertEqual(reply.status_code, 201)
         accepted = self.owner.patch(
             f"/api/requests/{self.request_id}/respond",
             json={"status": "accepted"},
@@ -146,6 +159,10 @@ class ConversationApiTests(unittest.TestCase):
         self.assertIsNotNone(message_table)
 
     def test_chat_and_meetup_confirmation_require_swap_participation(self):
+        inbox = self.owner.get("/api/dashboard").get_json()
+        chat = next(item for item in inbox["requests"] if item["id"] == self.request_id)
+        self.assertEqual(chat["last_message"], "Thanks for reaching out!")
+
         self.assertEqual(
             self.owner.get(f"/api/requests/{self.request_id}/conversation").status_code,
             200,
@@ -163,7 +180,7 @@ class ConversationApiTests(unittest.TestCase):
         self.assertEqual(
             self.owner.get(
                 f"/api/requests/{self.request_id}/conversation"
-            ).get_json()["messages"][0]["body"],
+            ).get_json()["messages"][-1]["body"],
             "Hello! Let's plan our swap.",
         )
         self.assertEqual(
@@ -255,6 +272,23 @@ class LocalConversationApiTests(unittest.TestCase):
         })
         self.assertEqual(status, 201)
         self.request_id = swap["id"]
+        status, pending = self.request(
+            self.requester,
+            "GET",
+            f"/api/requests/{self.request_id}/conversation",
+        )
+        self.assertEqual(status, 200)
+        self.assertEqual(
+            pending["messages"][0]["body"],
+            "I can teach you portrait photography.",
+        )
+        status, _ = self.request(
+            self.owner,
+            "POST",
+            f"/api/requests/{self.request_id}/messages",
+            {"message": "Thanks for reaching out!"},
+        )
+        self.assertEqual(status, 201)
         status, _ = self.request(
             self.owner,
             "PATCH",
@@ -310,7 +344,7 @@ class LocalConversationApiTests(unittest.TestCase):
             f"/api/requests/{self.request_id}/conversation",
         )
         self.assertEqual(status, 200)
-        self.assertEqual(conversation["messages"][0]["body"], "Hello from the local server.")
+        self.assertEqual(conversation["messages"][-1]["body"], "Hello from the local server.")
 
         status, _ = self.request(
             self.requester,

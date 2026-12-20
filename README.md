@@ -1,6 +1,6 @@
 # Skill Swap
 
-A shared skill-swapping prototype with accounts, listings, and swap requests. Accepted swaps include private chat and meetup scheduling with confirmation by the other participant. The local server uses Python's standard library; the Render deployment uses Flask.
+A shared skill-swapping prototype with accounts, listings, and swap requests. Swap requests include private chat while pending or accepted; meetup scheduling unlocks after acceptance and can be confirmed by the other participant. The local server uses Python's standard library; the Render deployment uses Flask.
 
 ## Run locally
 

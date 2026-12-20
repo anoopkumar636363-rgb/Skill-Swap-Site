@@ -180,7 +180,7 @@ async function renderDashboard(view = activeDashboardView) {
     document.querySelector("#dashboard-title").textContent =
       view === "chats" ? "My chats." : "My profile.";
     document.querySelector("#dashboard-greeting").textContent = view === "chats"
-      ? "Your accepted swaps, ready to chat and plan."
+      ? "Open a conversation to message the other person."
       : `Hi, ${currentUser.name}. Here's your profile and swaps.`;
     document.querySelector("#profile-name").textContent = currentUser.name;
     document.querySelector("#profile-email").textContent = currentUser.email;
@@ -192,13 +192,13 @@ async function renderDashboard(view = activeDashboardView) {
     });
 
     const visibleRequests = view === "chats"
-      ? dashboard.requests.filter((request) => request.status === "accepted")
+      ? dashboard.requests.filter((request) => ["pending", "accepted"].includes(request.status))
       : dashboard.requests;
     if (visibleRequests.length === 0) {
       const empty = document.createElement("div");
       empty.className = "dashboard-empty";
       empty.textContent = view === "chats"
-        ? "Accepted swaps will appear here. Open a chat to plan your exchange."
+        ? "Messages about swap requests will appear here."
         : "No requests yet. Find a skill you like and suggest a swap.";
       requestList.append(empty);
       return;
@@ -208,12 +208,30 @@ async function renderDashboard(view = activeDashboardView) {
       const item = document.createElement("div");
       item.className = "request-item";
       const details = document.createElement("div");
-      const title = document.createElement("strong");
-      title.textContent = request.skill;
+      const partnerName = request.direction === "sent"
+        ? request.listing_owner_name
+        : request.requester_name;
+      const title = document.createElement(view === "chats" ? "button" : "strong");
+      if (view === "chats") {
+        title.className = "chat-profile-link";
+        title.type = "button";
+        title.dataset.openConversation = String(request.id);
+        title.textContent = partnerName;
+      } else {
+        title.textContent = request.skill;
+      }
       const subtitle = document.createElement("small");
-      subtitle.textContent = request.direction === "sent"
-        ? `To ${request.listing_owner_name} · You offer ${request.offered_skill} · ${request.note}`
-        : `From ${request.requester_name} · Offers ${request.offered_skill} · ${request.note}`;
+      if (view === "chats") {
+        const sender = request.last_message_sender_id === currentUser.id
+          ? "You: "
+          : `${partnerName}: `;
+        subtitle.textContent =
+          `${request.skill} · ${sender}${request.last_message || request.note}`;
+      } else {
+        subtitle.textContent = request.direction === "sent"
+          ? `To ${request.listing_owner_name} · You offer ${request.offered_skill} · ${request.note}`
+          : `From ${request.requester_name} · Offers ${request.offered_skill} · ${request.note}`;
+      }
       details.append(title, subtitle);
       const actions = document.createElement("div");
       actions.className = "request-actions";
@@ -232,15 +250,32 @@ async function renderDashboard(view = activeDashboardView) {
           button.textContent = nextStatus === "accepted" ? "Accept" : "Decline";
           actions.append(button);
         });
-      } else if (request.status === "pending" && request.direction === "sent") {
+      }
+
+      if (view === "chats" && ["pending", "accepted"].includes(request.status)) {
         const button = document.createElement("button");
         button.className = "request-action";
         button.type = "button";
-        button.dataset.requestId = String(request.id);
-        button.dataset.status = "cancel";
-        button.textContent = "Cancel";
+        button.dataset.openConversation = String(request.id);
+        button.textContent = "Open chat";
         actions.append(button);
-      } else if (request.status === "accepted") {
+      } else if (view !== "chats" && request.status === "pending") {
+        if (request.direction === "sent") {
+          const button = document.createElement("button");
+          button.className = "request-action";
+          button.type = "button";
+          button.dataset.requestId = String(request.id);
+          button.dataset.status = "cancel";
+          button.textContent = "Cancel";
+          actions.append(button);
+        }
+        const messageButton = document.createElement("button");
+        messageButton.className = "request-action";
+        messageButton.type = "button";
+        messageButton.dataset.openConversation = String(request.id);
+        messageButton.textContent = "Message";
+        actions.append(messageButton);
+      } else if (view !== "chats" && request.status === "accepted") {
         const button = document.createElement("button");
         button.className = "request-action";
         button.type = "button";
@@ -301,16 +336,27 @@ async function renderConversation(requestId, forceScroll = false) {
     const data = await api(`/api/requests/${requestId}/conversation`);
     if (!conversationDialog.open || requestId !== activeConversationId) return;
     const swap = data.request;
-    document.querySelector("#conversation-title").textContent = swap.skill;
+    const isRequester = swap.requester_id === currentUser.id;
+    const partnerName = isRequester ? swap.listing_owner_name : swap.requester_name;
+    const partnerSkill = isRequester ? swap.skill : swap.offered_skill;
+    document.querySelector("#conversation-title").textContent = `Chat with ${partnerName}`;
     document.querySelector("#conversation-subtitle").textContent =
-      `Swap with ${swap.requester_id === currentUser.id ? swap.listing_owner_name : swap.requester_name}`;
+      `${swap.skill} · ${swap.status === "accepted" ? "Swap accepted" : "Request pending"}`;
+    document.querySelector("#conversation-profile-name").textContent = partnerName;
+    document.querySelector("#conversation-profile-skill").textContent =
+      `Offers: ${partnerSkill}`;
+    document.querySelector("#conversation-profile-avatar").textContent =
+      partnerName.split(/\s+/).slice(0, 2).map((part) => part[0]).join("").toUpperCase();
+    document.querySelector("#schedule-panel").hidden = swap.status !== "accepted";
+    document.querySelector("#schedule-locked").hidden = swap.status === "accepted";
+    document.querySelector("#schedule-form").hidden = swap.status !== "accepted";
     renderSchedule(swap);
 
     messages.replaceChildren();
     if (data.messages.length === 0) {
       const empty = document.createElement("div");
       empty.className = "chat-empty";
-      empty.textContent = "No messages yet. Say hello and plan your swap.";
+      empty.textContent = "No messages yet. Say hello and talk about your swap.";
       messages.append(empty);
     } else {
       data.messages.forEach((message) => {

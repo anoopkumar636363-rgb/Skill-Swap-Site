@@ -293,6 +293,8 @@
       .request-item > div:first-child { min-width: 0; }
       .request-item strong { display: block; font-size: 13px; }
       .request-item small { display: block; margin-top: 4px; overflow-wrap: anywhere; color: var(--muted); font-size: 11px; }
+      .chat-profile-link { padding: 0; border: 0; background: transparent; color: var(--green); font-size: 14px; font-weight: 700; text-align: left; }
+      .chat-profile-link:hover { text-decoration: underline; }
       .request-actions { display: flex; flex: 0 0 auto; align-items: center; flex-wrap: wrap; justify-content: flex-end; gap: 6px; }
       .request-status { color: #7b6b35; font-size: 10px; font-weight: 700; }
       .request-action { padding: 5px 8px; border: 1px solid #dfe4d8; border-radius: 7px; background: #f5f7f1; color: var(--green); font-size: 10px; font-weight: 700; }
@@ -300,6 +302,10 @@
       .request-action:disabled { opacity: .55; cursor: wait; }
       .dashboard-empty { padding: 24px 12px; border: 1px dashed #d8d8cd; border-radius: 10px; color: var(--muted); font-size: 13px; text-align: center; }
       #conversation-dialog { width: min(620px, calc(100% - 32px)); }
+      .conversation-profile { display: flex; align-items: center; gap: 11px; margin-top: 16px; padding: 12px; border: 1px solid var(--line); border-radius: 10px; background: var(--white); }
+      .conversation-profile-avatar { display: grid; flex: 0 0 40px; width: 40px; height: 40px; place-items: center; border-radius: 50%; background: #e7eddc; color: var(--green); font-size: 13px; font-weight: 750; }
+      .conversation-profile strong { display: block; color: var(--green); font-size: 13px; }
+      .conversation-profile small { display: block; margin-top: 3px; color: var(--muted); font-size: 11px; }
       .schedule-panel { margin-top: 18px; padding: 14px; border: 1px solid #e2e8d9; border-radius: 10px; background: #f3f6ed; }
       .schedule-summary { color: #53614f; font-size: 12px; line-height: 1.6; }
       .schedule-summary strong { display: block; margin-bottom: 4px; color: var(--green); font-size: 13px; }
@@ -521,11 +527,11 @@
           <label>Your skill to trade
             <input name="offer" maxlength="60" placeholder="e.g. I can help with photography" required>
           </label>
-          <label>Note
-            <textarea name="note" maxlength="180" placeholder="Say hello and suggest a time to meet..." required></textarea>
+          <label>First message
+            <textarea name="note" maxlength="180" placeholder="Introduce yourself and tell them what you can teach..." required></textarea>
           </label>
           <p id="request-error" class="form-error" role="alert"></p>
-          <button class="button form-submit" type="submit">Send swap request</button>
+          <button class="button form-submit" type="submit">Send request & message</button>
         </form>
       </div>
     </dialog>
@@ -561,10 +567,18 @@
         <div class="dialog-header">
           <div>
             <h2 id="conversation-title">Swap conversation.</h2>
-            <p id="conversation-subtitle">Chat and plan your accepted swap.</p>
+            <p id="conversation-subtitle">Chat about your skill swap.</p>
           </div>
           <button class="close-button" type="button" data-close aria-label="Close conversation">×</button>
         </div>
+        <div class="conversation-profile">
+          <span id="conversation-profile-avatar" class="conversation-profile-avatar" aria-hidden="true"></span>
+          <div>
+            <strong id="conversation-profile-name"></strong>
+            <small id="conversation-profile-skill"></small>
+          </div>
+        </div>
+        <div id="schedule-locked" class="chat-empty" hidden>Meetup scheduling becomes available after the swap is accepted.</div>
         <section class="schedule-panel" aria-live="polite">
           <div id="schedule-summary" class="schedule-summary">Loading meetup details...</div>
           <button id="confirm-schedule" class="request-action" type="button" hidden>Confirm this time</button>

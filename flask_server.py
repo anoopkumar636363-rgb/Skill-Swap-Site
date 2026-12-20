@@ -177,10 +177,16 @@ def dashboard():
             """SELECT r.id, r.offered_skill, r.note, r.status, r.created_at,
                       l.id AS listing_id, l.skill, l.user_id AS listing_owner_id,
                       l.name AS listing_owner_name, requester.name AS requester_name,
-                      requester.id AS requester_id
+                      requester.id AS requester_id,
+                      latest_message.body AS last_message,
+                      latest_message.sender_id AS last_message_sender_id
                FROM swap_requests r
                JOIN listings l ON l.id = r.listing_id
                JOIN users requester ON requester.id = r.requester_id
+               LEFT JOIN swap_messages latest_message
+                 ON latest_message.id = (
+                     SELECT MAX(m.id) FROM swap_messages m WHERE m.request_id = r.id
+                 )
                WHERE r.requester_id = ? OR l.user_id = ?
                ORDER BY r.created_at DESC, r.id DESC""",
             (user["id"], user["id"]),
@@ -326,16 +332,22 @@ def create_request():
             return json_error("That skill listing no longer exists.", HTTPStatus.NOT_FOUND)
         if listing["user_id"] == user["id"]:
             return json_error("You cannot request a swap from your own listing.", HTTPStatus.BAD_REQUEST)
+        now = int(time.time())
         try:
             cursor = db.execute(
                 """INSERT INTO swap_requests
                    (listing_id, requester_id, offered_skill, note, created_at)
                    VALUES (?, ?, ?, ?, ?)""",
-                (listing_id, user["id"], offered_skill, note, int(time.time())),
+                (listing_id, user["id"], offered_skill, note, now),
             )
         except sqlite3.IntegrityError:
             return json_error("You have already requested this swap.", HTTPStatus.CONFLICT)
         request_id = cursor.lastrowid
+        db.execute(
+            """INSERT INTO swap_messages (request_id, sender_id, body, created_at)
+               VALUES (?, ?, ?, ?)""",
+            (request_id, user["id"], note, now),
+        )
     response = jsonify({"id": request_id})
     response.status_code = HTTPStatus.CREATED
     return response
@@ -390,8 +402,11 @@ def get_conversation(request_id):
     result, payload = core.conversation_for_user(request_id, user["id"])
     if result == "not_found":
         return json_error("Swap conversation not found.", HTTPStatus.NOT_FOUND)
-    if result == "not_accepted":
-        return json_error("Chat is available after a swap is accepted.", HTTPStatus.CONFLICT)
+    if result == "not_active":
+        return json_error(
+            "Chat is available for pending or accepted swaps.",
+            HTTPStatus.CONFLICT,
+        )
     return jsonify(payload)
 
 
@@ -415,8 +430,11 @@ def send_message(request_id):
         ).fetchone()
         if swap is None or user["id"] not in (swap["requester_id"], swap["listing_owner_id"]):
             return json_error("Swap conversation not found.", HTTPStatus.NOT_FOUND)
-        if swap["status"] != "accepted":
-            return json_error("Chat is available after a swap is accepted.", HTTPStatus.CONFLICT)
+        if swap["status"] not in ("pending", "accepted"):
+            return json_error(
+                "Chat is available for pending or accepted swaps.",
+                HTTPStatus.CONFLICT,
+            )
         cursor = db.execute(
             """INSERT INTO swap_messages (request_id, sender_id, body, created_at)
                VALUES (?, ?, ?, ?)""",

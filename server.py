@@ -157,6 +157,16 @@ def initialize_database():
                     f"ALTER TABLE swap_requests ADD COLUMN {column} {definition}"
                 )
 
+        db.execute(
+            """INSERT INTO swap_messages (request_id, sender_id, body, created_at)
+               SELECT r.id, r.requester_id, r.note, r.created_at
+               FROM swap_requests r
+               WHERE r.status IN ('pending', 'accepted')
+                 AND NOT EXISTS (
+                     SELECT 1 FROM swap_messages m WHERE m.request_id = r.id
+                 )"""
+        )
+
         if DEMO_ENABLED:
             demo = db.execute("SELECT id FROM users WHERE email = ?", (DEMO_EMAIL,)).fetchone()
             if demo is None:
@@ -221,8 +231,8 @@ def conversation_for_user(request_id, user_id):
             or user_id not in (row["requester_id"], row["listing_owner_id"])
         ):
             return "not_found", None
-        if row["status"] != "accepted":
-            return "not_accepted", None
+        if row["status"] not in ("pending", "accepted"):
+            return "not_active", None
         messages = db.execute(
             """SELECT m.id, m.sender_id, m.body, m.created_at, sender.name AS sender_name
                FROM swap_messages m
@@ -420,10 +430,16 @@ class SkillSwapHandler(BaseHTTPRequestHandler):
                     """SELECT r.id, r.offered_skill, r.note, r.status, r.created_at,
                               l.id AS listing_id, l.skill, l.user_id AS listing_owner_id,
                               l.name AS listing_owner_name, requester.name AS requester_name,
-                              requester.id AS requester_id
+                              requester.id AS requester_id,
+                              latest_message.body AS last_message,
+                              latest_message.sender_id AS last_message_sender_id
                        FROM swap_requests r
                        JOIN listings l ON l.id = r.listing_id
                        JOIN users requester ON requester.id = r.requester_id
+                       LEFT JOIN swap_messages latest_message
+                         ON latest_message.id = (
+                             SELECT MAX(m.id) FROM swap_messages m WHERE m.request_id = r.id
+                         )
                        WHERE r.requester_id = ? OR l.user_id = ?
                        ORDER BY r.created_at DESC, r.id DESC""",
                     (user["id"], user["id"]),
@@ -451,8 +467,8 @@ class SkillSwapHandler(BaseHTTPRequestHandler):
             result, payload = conversation_for_user(conversation_id, user["id"])
             if result == "not_found":
                 self._error(HTTPStatus.NOT_FOUND, "Swap conversation not found.")
-            elif result == "not_accepted":
-                self._error(HTTPStatus.CONFLICT, "Chat is available after a swap is accepted.")
+            elif result == "not_active":
+                self._error(HTTPStatus.CONFLICT, "Chat is available for pending or accepted swaps.")
             else:
                 self._send_json(HTTPStatus.OK, payload)
             return
@@ -662,17 +678,24 @@ class SkillSwapHandler(BaseHTTPRequestHandler):
             if listing["user_id"] == user["id"]:
                 self._error(HTTPStatus.BAD_REQUEST, "You cannot request a swap from your own listing.")
                 return
+            now = int(time.time())
             try:
                 cursor = db.execute(
                     """INSERT INTO swap_requests
                        (listing_id, requester_id, offered_skill, note, created_at)
                        VALUES (?, ?, ?, ?, ?)""",
-                    (listing_id, user["id"], offered_skill, note, int(time.time())),
+                    (listing_id, user["id"], offered_skill, note, now),
                 )
             except sqlite3.IntegrityError:
                 self._error(HTTPStatus.CONFLICT, "You have already requested this swap.")
                 return
-        self._send_json(HTTPStatus.CREATED, {"id": cursor.lastrowid})
+            request_id = cursor.lastrowid
+            db.execute(
+                """INSERT INTO swap_messages (request_id, sender_id, body, created_at)
+                   VALUES (?, ?, ?, ?)""",
+                (request_id, user["id"], note, now),
+            )
+        self._send_json(HTTPStatus.CREATED, {"id": request_id})
 
     def _respond_to_request(self, request_id, data):
         user = self._require_user()
@@ -712,8 +735,8 @@ class SkillSwapHandler(BaseHTTPRequestHandler):
             if swap is None or user["id"] not in (swap["requester_id"], swap["listing_owner_id"]):
                 self._error(HTTPStatus.NOT_FOUND, "Swap conversation not found.")
                 return
-            if swap["status"] != "accepted":
-                self._error(HTTPStatus.CONFLICT, "Chat is available after a swap is accepted.")
+            if swap["status"] not in ("pending", "accepted"):
+                self._error(HTTPStatus.CONFLICT, "Chat is available for pending or accepted swaps.")
                 return
             cursor = db.execute(
                 """INSERT INTO swap_messages (request_id, sender_id, body, created_at)
