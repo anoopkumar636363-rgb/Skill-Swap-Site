@@ -8,6 +8,7 @@ const offerDialog = document.querySelector("#offer-dialog");
 const requestDialog = document.querySelector("#request-dialog");
 const dashboardDialog = document.querySelector("#dashboard-dialog");
 const conversationDialog = document.querySelector("#conversation-dialog");
+const scheduleDialog = document.querySelector("#schedule-dialog");
 const authButton = document.querySelector("#auth-open");
 const dashboardLink = document.querySelector("#dashboard-link");
 const inboxLink = document.querySelector("#inbox-link");
@@ -663,6 +664,14 @@ document.querySelector("#message-form").addEventListener("submit", async (event)
     await renderConversation(activeConversationId, true);
   } catch (error) {
     setMessage("message-error", error.message);
+  }
+});
+
+document.querySelector("#open-schedule").addEventListener("click", async () => {
+  setMessage("schedule-error", "");
+  scheduleDialog.showModal();
+  if (activeConversationId !== null) {
+    await renderConversation(activeConversationId);
   }
 });
 
