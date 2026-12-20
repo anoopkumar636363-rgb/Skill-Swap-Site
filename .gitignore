@@ -1,0 +1,6 @@
+__pycache__/
+.venv/
+*.py[cod]
+skillswap.sqlite3
+skillswap.sqlite3-shm
+skillswap.sqlite3-wal

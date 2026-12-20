@@ -1,0 +1,531 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="theme-color" content="#f7f5ef">
+    <title>Skill Swap — Trade what you know</title>
+    <style>
+      :root {
+        color-scheme: light;
+        --ink: #17241f;
+        --muted: #68746d;
+        --paper: #f7f5ef;
+        --white: #fffefa;
+        --green: #245c46;
+        --green-dark: #193e30;
+        --lime: #d7ed9b;
+        --line: #e7e5dc;
+        --serif: Georgia, "Times New Roman", serif;
+        font-family: Inter, ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+      }
+
+      * { box-sizing: border-box; }
+
+      body {
+        margin: 0;
+        background: var(--paper);
+        color: var(--ink);
+      }
+
+      button, input { font: inherit; }
+      button { cursor: pointer; }
+
+      .shell {
+        width: min(1120px, calc(100% - 48px));
+        margin: 0 auto;
+      }
+
+      header {
+        height: 76px;
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        border-bottom: 1px solid var(--line);
+      }
+
+      .brand {
+        display: inline-flex;
+        align-items: center;
+        gap: 10px;
+        color: var(--ink);
+        text-decoration: none;
+        font-size: 19px;
+        font-weight: 750;
+        letter-spacing: -0.7px;
+      }
+
+      .brand-mark {
+        display: grid;
+        width: 34px;
+        height: 34px;
+        place-items: center;
+        border-radius: 11px;
+        background: var(--green);
+        color: white;
+        font-size: 19px;
+      }
+
+      nav { display: flex; align-items: center; gap: 24px; }
+      nav a { color: #47544d; text-decoration: none; font-size: 14px; }
+      nav a:hover { color: var(--green); }
+
+      .button {
+        min-height: 42px;
+        padding: 0 17px;
+        display: inline-flex;
+        justify-content: center;
+        align-items: center;
+        border: 0;
+        border-radius: 9px;
+        background: var(--green);
+        color: white;
+        text-decoration: none;
+        font-size: 14px;
+        font-weight: 650;
+      }
+
+      .button:hover { background: var(--green-dark); }
+      .button-outline { border: 1px solid #d6dbd3; background: transparent; color: var(--ink); }
+      .button-outline:hover { background: #f0efe8; color: var(--ink); }
+
+      .hero {
+        padding: 82px 0 65px;
+        display: grid;
+        grid-template-columns: 1.15fr 0.85fr;
+        align-items: center;
+        gap: 58px;
+      }
+
+      .eyebrow {
+        display: inline-flex;
+        align-items: center;
+        gap: 8px;
+        color: var(--green);
+        font-size: 12px;
+        font-weight: 750;
+        letter-spacing: 1.3px;
+        text-transform: uppercase;
+      }
+
+      .eyebrow::before {
+        width: 7px;
+        height: 7px;
+        border-radius: 50%;
+        background: #8eb56b;
+        content: "";
+      }
+
+      h1 {
+        max-width: 610px;
+        margin: 19px 0 18px;
+        font-family: var(--serif);
+        font-size: clamp(48px, 6vw, 72px);
+        font-weight: 500;
+        letter-spacing: -3.2px;
+        line-height: 0.99;
+      }
+
+      h1 em { color: var(--green); font-weight: 500; }
+      .hero-copy { max-width: 490px; color: var(--muted); font-size: 17px; line-height: 1.7; }
+      .hero-actions { display: flex; flex-wrap: wrap; gap: 11px; margin-top: 27px; }
+      .trust { display: flex; align-items: center; gap: 11px; margin-top: 26px; color: var(--muted); font-size: 12px; }
+
+      .avatar-stack { display: flex; padding-left: 5px; }
+      .avatar-stack span {
+        width: 29px;
+        height: 29px;
+        display: grid;
+        margin-left: -5px;
+        place-items: center;
+        border: 2px solid var(--paper);
+        border-radius: 50%;
+        background: #edd4bc;
+        font-size: 15px;
+      }
+      .avatar-stack span:nth-child(2) { background: #d7e5cc; }
+      .avatar-stack span:nth-child(3) { background: #e7c7c0; }
+      .avatar-stack span:nth-child(4) { background: #d2dceb; }
+
+      .hero-card {
+        position: relative;
+        min-height: 350px;
+        padding: 28px;
+        overflow: hidden;
+        border: 1px solid #e8e4d8;
+        border-radius: 22px;
+        background: #e9eee2;
+      }
+
+      .hero-card::before, .hero-card::after {
+        position: absolute;
+        border-radius: 50%;
+        content: "";
+      }
+
+      .hero-card::before {
+        width: 230px;
+        height: 230px;
+        right: -40px;
+        bottom: -96px;
+        background: #d4dfc5;
+      }
+
+      .hero-card::after {
+        width: 150px;
+        height: 150px;
+        top: 34px;
+        right: 35px;
+        background: #dce8d1;
+      }
+
+      .swap-note {
+        position: relative;
+        z-index: 1;
+        width: min(100%, 310px);
+        margin: 4px auto;
+        padding: 22px;
+        border: 1px solid rgba(255,255,255,.8);
+        border-radius: 16px;
+        background: rgba(255,254,250,.94);
+        box-shadow: 0 15px 40px rgba(39, 61, 43, .09);
+      }
+
+      .note-top { display: flex; justify-content: space-between; align-items: center; color: var(--muted); font-size: 11px; }
+      .live { padding: 5px 8px; border-radius: 20px; background: #eaf3df; color: var(--green); font-weight: 700; }
+      .swap-person { display: flex; align-items: center; gap: 11px; margin-top: 20px; }
+      .person-avatar { width: 43px; height: 43px; display: grid; place-items: center; border-radius: 50%; background: #efd6c3; font-size: 22px; }
+      .swap-person strong { display: block; font-size: 14px; }
+      .swap-person small { display: block; margin-top: 3px; color: var(--muted); font-size: 11px; }
+      .swap-arrow { margin: 14px 0 14px 17px; color: #8a9b88; font-size: 20px; }
+      .swap-skill { display: flex; justify-content: space-between; align-items: center; padding: 12px 13px; border: 1px solid var(--line); border-radius: 10px; font-size: 12px; }
+      .swap-skill + .swap-skill { margin-top: 8px; }
+      .swap-skill b { color: var(--green); font-size: 10px; }
+      .floating-tag { position: absolute; z-index: 2; right: 14px; bottom: 23px; padding: 10px 13px; border-radius: 10px; background: var(--lime); color: #36492b; font-size: 11px; font-weight: 700; transform: rotate(-4deg); }
+
+      .listings { padding: 35px 0 78px; border-top: 1px solid var(--line); }
+      .section-heading { display: flex; align-items: end; justify-content: space-between; gap: 20px; }
+      .section-heading h2 { margin: 8px 0 0; font-family: var(--serif); font-size: 36px; font-weight: 500; letter-spacing: -1px; }
+      .section-heading p { margin: 0 0 5px; color: var(--muted); font-size: 13px; }
+
+      .toolbar { display: flex; justify-content: space-between; gap: 15px; margin: 26px 0 20px; }
+      .search-wrap { position: relative; flex: 1; max-width: 360px; }
+      .search-wrap span { position: absolute; top: 11px; left: 13px; color: #839087; font-size: 16px; }
+      .search-wrap input { width: 100%; height: 42px; padding: 0 14px 0 38px; border: 1px solid #e1dfd6; border-radius: 9px; outline: none; background: var(--white); font-size: 13px; }
+      .search-wrap input:focus { border-color: #7c9c82; box-shadow: 0 0 0 3px rgba(36,92,70,.09); }
+      .filters { display: flex; flex-wrap: wrap; gap: 7px; }
+      .filter { min-height: 39px; padding: 0 13px; border: 1px solid #e1dfd6; border-radius: 20px; background: transparent; color: #59665e; font-size: 12px; }
+      .filter:hover, .filter.active { border-color: var(--green); background: var(--green); color: white; }
+
+      .cards { display: grid; grid-template-columns: repeat(3, 1fr); gap: 15px; }
+      .card { padding: 19px; border: 1px solid var(--line); border-radius: 14px; background: var(--white); }
+      .card-top { display: flex; justify-content: space-between; align-items: center; }
+      .card-person { display: flex; align-items: center; gap: 9px; }
+      .card-person .person-avatar { width: 37px; height: 37px; font-size: 19px; }
+      .card-person strong { display: block; font-size: 12px; }
+      .card-person small { display: block; margin-top: 3px; color: var(--muted); font-size: 10px; }
+      .rating { color: #8b6a2a; font-size: 11px; }
+      .card h3 { margin: 18px 0 5px; font-family: var(--serif); font-size: 21px; font-weight: 500; letter-spacing: -.3px; }
+      .card-description { min-height: 39px; margin: 0; color: var(--muted); font-size: 12px; line-height: 1.55; }
+      .offer-label { margin-top: 15px; color: #879189; font-size: 9px; font-weight: 750; letter-spacing: 1px; text-transform: uppercase; }
+      .offer { display: flex; justify-content: space-between; align-items: center; gap: 8px; margin-top: 7px; padding: 10px; border-radius: 8px; background: #f1f3eb; font-size: 11px; }
+      .offer span { color: #617164; }
+      .card-footer { display: flex; justify-content: space-between; align-items: center; margin-top: 17px; padding-top: 13px; border-top: 1px solid #efeee7; color: var(--muted); font-size: 10px; }
+      .card-footer button { padding: 0; border: 0; background: none; color: var(--green); font-size: 11px; font-weight: 700; }
+      .card-footer button:hover { color: var(--green-dark); }
+      .card-footer button:disabled { color: var(--muted); cursor: not-allowed; }
+      .empty-state { grid-column: 1 / -1; padding: 35px; border: 1px dashed #d8d8cd; border-radius: 14px; color: var(--muted); text-align: center; font-size: 14px; }
+
+      dialog {
+        width: min(460px, calc(100% - 32px));
+        max-height: min(85vh, 760px);
+        padding: 0;
+        overflow: auto;
+        border: 1px solid var(--line);
+        border-radius: 18px;
+        background: var(--white);
+        color: var(--ink);
+        box-shadow: 0 24px 80px rgba(23, 36, 31, .2);
+      }
+
+      dialog::backdrop { background: rgba(23, 36, 31, .42); backdrop-filter: blur(3px); }
+      .dialog-content { padding: 27px; }
+      .dialog-header { display: flex; align-items: flex-start; justify-content: space-between; gap: 16px; }
+      .dialog-header h2 { margin: 0; font-family: var(--serif); font-size: 29px; font-weight: 500; letter-spacing: -.5px; }
+      .dialog-header p { margin: 7px 0 0; color: var(--muted); font-size: 13px; line-height: 1.5; }
+      .close-button { width: 32px; height: 32px; flex: 0 0 auto; border: 1px solid var(--line); border-radius: 50%; background: transparent; color: var(--muted); font-size: 18px; }
+      .close-button:hover { background: #f0efe8; }
+      .form-fields { display: grid; gap: 14px; margin-top: 22px; }
+      .form-fields label { display: grid; gap: 6px; color: #4b5850; font-size: 12px; font-weight: 650; }
+      .form-fields input, .form-fields select, .form-fields textarea {
+        width: 100%;
+        min-height: 43px;
+        padding: 10px 12px;
+        border: 1px solid #e1dfd6;
+        border-radius: 8px;
+        outline: none;
+        background: #fff;
+        color: var(--ink);
+        font-size: 13px;
+      }
+      .form-fields textarea { min-height: 78px; resize: vertical; }
+      .form-fields input:focus, .form-fields select:focus, .form-fields textarea:focus { border-color: #7c9c82; box-shadow: 0 0 0 3px rgba(36,92,70,.09); }
+      .form-submit { width: 100%; margin-top: 4px; }
+      .demo-info { margin-top: 17px; padding: 13px; border: 1px solid #e2e8d9; border-radius: 9px; background: #f3f6ed; color: #53614f; font-size: 11px; line-height: 1.6; }
+      .demo-info strong { display: block; margin-bottom: 4px; color: var(--green); }
+      .form-error { min-height: 16px; margin: 0; color: #a53d32; font-size: 12px; }
+      [hidden] { display: none !important; }
+      .auth-tabs { display: grid; grid-template-columns: repeat(2, 1fr); gap: 7px; margin-top: 21px; }
+      .auth-tab { min-height: 38px; border: 1px solid var(--line); border-radius: 8px; background: transparent; color: var(--muted); font-size: 12px; font-weight: 650; }
+      .auth-tab.active { border-color: var(--green); background: #edf2e8; color: var(--green); }
+      .dashboard-stats { display: grid; grid-template-columns: repeat(2, 1fr); gap: 10px; margin: 20px 0; }
+      .stat { padding: 13px; border-radius: 10px; background: #f1f3eb; }
+      .stat strong { display: block; color: var(--green); font-family: var(--serif); font-size: 24px; font-weight: 500; }
+      .stat span { color: var(--muted); font-size: 11px; }
+      .request-list { display: grid; gap: 9px; }
+      .request-item { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 13px; border: 1px solid var(--line); border-radius: 10px; }
+      .request-item > div:first-child { min-width: 0; }
+      .request-item strong { display: block; font-size: 13px; }
+      .request-item small { display: block; margin-top: 4px; overflow-wrap: anywhere; color: var(--muted); font-size: 11px; }
+      .request-actions { display: flex; flex: 0 0 auto; align-items: center; flex-wrap: wrap; justify-content: flex-end; gap: 6px; }
+      .request-status { color: #7b6b35; font-size: 10px; font-weight: 700; }
+      .request-action { padding: 5px 8px; border: 1px solid #dfe4d8; border-radius: 7px; background: #f5f7f1; color: var(--green); font-size: 10px; font-weight: 700; }
+      .request-action:hover { border-color: var(--green); }
+      .request-action:disabled { opacity: .55; cursor: wait; }
+      .dashboard-empty { padding: 24px 12px; border: 1px dashed #d8d8cd; border-radius: 10px; color: var(--muted); font-size: 13px; text-align: center; }
+
+      footer { padding: 21px 0; border-top: 1px solid var(--line); color: var(--muted); font-size: 11px; }
+      .footer-inner { display: flex; justify-content: space-between; gap: 12px; }
+
+      @media (max-width: 760px) {
+        .hero { grid-template-columns: 1fr; gap: 32px; padding: 57px 0 48px; }
+        .hero-card { min-height: 320px; }
+        .cards { grid-template-columns: repeat(2, 1fr); }
+        .toolbar { align-items: flex-start; flex-direction: column; }
+        .search-wrap { max-width: none; width: 100%; }
+        .filters { gap: 6px; }
+      }
+
+      @media (max-width: 520px) {
+        .shell { width: min(100% - 32px, 1120px); }
+        header { height: 66px; }
+        nav { gap: 14px; }
+        nav a { display: none; }
+        nav a#dashboard-link:not([hidden]) { display: inline-flex; font-size: 11px; }
+        nav .button { min-height: 38px; padding: 0 12px; font-size: 12px; }
+        .hero { padding-top: 48px; }
+        h1 { font-size: 52px; }
+        .hero-copy { font-size: 15px; }
+        .hero-card { padding: 20px 14px; }
+        .section-heading { align-items: flex-start; flex-direction: column; gap: 8px; }
+        .section-heading h2 { font-size: 32px; }
+        .cards { grid-template-columns: 1fr; }
+        .card-description { min-height: auto; }
+        .footer-inner { flex-direction: column; }
+        .dialog-content { padding: 22px; }
+      }
+    </style>
+  </head>
+  <body>
+    <header class="shell">
+      <a class="brand" href="#" aria-label="Skill Swap home">
+        <span class="brand-mark" aria-hidden="true">↗</span>
+        skill swap
+      </a>
+      <nav aria-label="Main navigation">
+        <a href="#discover">Discover</a>
+        <a href="#how-it-works">How it works</a>
+        <a id="dashboard-link" href="#" hidden>My swaps</a>
+        <button id="auth-open" class="button" type="button">Sign in</button>
+      </nav>
+    </header>
+
+    <main>
+      <section class="hero shell" id="how-it-works">
+        <div>
+          <span class="eyebrow">Good things are shared</span>
+          <h1>Trade what you know. <em>Learn what you love.</em></h1>
+          <p class="hero-copy">A little cooking for a little coding. Skill Swap brings people together to teach, learn, and grow — no money needed.</p>
+          <div class="hero-actions">
+            <button id="join-button" class="button" type="button">Find your first swap <span aria-hidden="true">&nbsp;→</span></button>
+            <a class="button button-outline" href="#discover">Explore skills</a>
+          </div>
+          <div class="trust">
+            <div class="avatar-stack" aria-hidden="true"><span>👩🏻</span><span>👨🏽</span><span>👩🏾</span><span>👨🏻</span></div>
+            <span>Small skills. Big community.</span>
+          </div>
+        </div>
+
+        <div class="hero-card" aria-label="Example skill exchange">
+          <div class="swap-note">
+            <div class="note-top"><span>A lovely little exchange</span><span class="live">● &nbsp;MATCHED</span></div>
+            <div class="swap-person">
+              <span class="person-avatar" aria-hidden="true">👩🏻‍🍳</span>
+              <span><strong>Maya teaches</strong><small>Homemade pasta · 1 hour</small></span>
+            </div>
+            <div class="swap-arrow" aria-hidden="true">↕</div>
+            <div class="swap-person">
+              <span class="person-avatar" style="background:#dce7d2" aria-hidden="true">🧑🏽‍💻</span>
+              <span><strong>Leo teaches</strong><small>Website basics · 1 hour</small></span>
+            </div>
+            <div class="swap-skill"><span>Everyone brings something.</span><b>NO MONEY</b></div>
+          </div>
+          <span class="floating-tag">Your next skill is closer than you think ✦</span>
+        </div>
+      </section>
+
+      <section class="listings" id="discover">
+        <div class="shell">
+          <div class="section-heading">
+            <div>
+              <span class="eyebrow">Meet your neighbors</span>
+              <h2>Find your kind of swap.</h2>
+            </div>
+            <p>Real people, sharing what they know.</p>
+          </div>
+
+          <div class="toolbar">
+            <label class="search-wrap">
+              <span aria-hidden="true">⌕</span>
+              <input id="search" type="search" placeholder="Search skills or people..." aria-label="Search skills or people">
+            </label>
+            <div class="filters" aria-label="Filter by skill category">
+              <button class="filter active" type="button" data-category="All">All skills</button>
+              <button class="filter" type="button" data-category="Creative">Creative</button>
+              <button class="filter" type="button" data-category="Tech">Tech</button>
+              <button class="filter" type="button" data-category="Lifestyle">Lifestyle</button>
+            </div>
+          </div>
+
+          <div class="cards" id="cards" aria-live="polite"></div>
+        </div>
+      </section>
+    </main>
+
+    <footer>
+      <div class="shell footer-inner">
+        <span>© 2026 Skill Swap · Made for sharing</span>
+        <span>Give a skill. Get a skill. Grow together.</span>
+      </div>
+    </footer>
+
+    <dialog id="login-dialog" aria-labelledby="login-title">
+      <div class="dialog-content">
+        <div class="dialog-header">
+          <div>
+            <h2 id="login-title">Welcome back.</h2>
+            <p>Sign in to ask for a swap or share something you know.</p>
+          </div>
+          <button class="close-button" type="button" data-close aria-label="Close sign-in">×</button>
+        </div>
+        <div class="auth-tabs" role="tablist" aria-label="Account options">
+          <button class="auth-tab active" type="button" role="tab" aria-selected="true" data-auth-mode="login">Sign in</button>
+          <button class="auth-tab" type="button" role="tab" aria-selected="false" data-auth-mode="register">Create account</button>
+        </div>
+        <form id="login-form" class="form-fields">
+          <label>Email address
+            <input id="login-email" type="email" autocomplete="username" required>
+          </label>
+          <label>Password
+            <input id="login-password" type="password" autocomplete="current-password" required>
+          </label>
+          <p id="login-error" class="form-error" role="alert"></p>
+          <button class="button form-submit" type="submit">Sign in</button>
+        </form>
+        <form id="register-form" class="form-fields" hidden>
+          <label>Your name
+            <input name="name" autocomplete="name" minlength="2" maxlength="50" required>
+          </label>
+          <label>Email address
+            <input name="email" type="email" autocomplete="email" maxlength="254" required>
+          </label>
+          <label>Create a password
+            <input name="password" type="password" autocomplete="new-password" minlength="8" maxlength="128" required>
+          </label>
+          <p id="register-error" class="form-error" role="alert"></p>
+          <button class="button form-submit" type="submit">Create account</button>
+        </form>
+        <div id="demo-info" class="demo-info" hidden>
+          <strong>Or try the shared demo account</strong>
+          Email: <span id="demo-email"></span><br>
+          Password: <span id="demo-password"></span><br>
+          Demo data is shared with everyone using this server.
+        </div>
+      </div>
+    </dialog>
+
+    <dialog id="offer-dialog" aria-labelledby="offer-title">
+      <div class="dialog-content">
+        <div class="dialog-header">
+          <div>
+            <h2 id="offer-title">Share a skill.</h2>
+            <p>Add a listing to the demo community. It stays in this page until you refresh.</p>
+          </div>
+          <button class="close-button" type="button" data-close aria-label="Close skill form">×</button>
+        </div>
+        <form id="offer-form" class="form-fields">
+          <label>What can you teach?
+            <input name="skill" maxlength="60" placeholder="e.g. Beginner guitar lessons" required>
+          </label>
+          <label>Category
+            <select name="category" required>
+              <option value="Creative">Creative</option>
+              <option value="Tech">Tech</option>
+              <option value="Lifestyle">Lifestyle</option>
+            </select>
+          </label>
+          <label>What would you like to learn?
+            <input name="want" maxlength="50" placeholder="e.g. Make a simple website" required>
+          </label>
+          <label>Short description
+            <textarea name="description" maxlength="120" placeholder="Tell people what your session is like..." required></textarea>
+          </label>
+          <p id="offer-error" class="form-error" role="alert"></p>
+          <button class="button form-submit" type="submit">Post my skill</button>
+        </form>
+      </div>
+    </dialog>
+
+    <dialog id="request-dialog" aria-labelledby="request-title">
+      <div class="dialog-content">
+        <div class="dialog-header">
+          <div>
+            <h2 id="request-title">Suggest a swap.</h2>
+            <p id="request-description">Tell them what you can share in return.</p>
+          </div>
+          <button class="close-button" type="button" data-close aria-label="Close swap request">×</button>
+        </div>
+        <form id="request-form" class="form-fields">
+          <label>Your skill to trade
+            <input name="offer" maxlength="60" placeholder="e.g. I can help with photography" required>
+          </label>
+          <label>Note
+            <textarea name="note" maxlength="180" placeholder="Say hello and suggest a time to meet..." required></textarea>
+          </label>
+          <p id="request-error" class="form-error" role="alert"></p>
+          <button class="button form-submit" type="submit">Send swap request</button>
+        </form>
+      </div>
+    </dialog>
+
+    <dialog id="dashboard-dialog" aria-labelledby="dashboard-title">
+      <div class="dialog-content">
+        <div class="dialog-header">
+          <div>
+            <h2 id="dashboard-title">My swaps.</h2>
+            <p id="dashboard-greeting">Your little corner of the community.</p>
+          </div>
+          <button class="close-button" type="button" data-close aria-label="Close my swaps">×</button>
+        </div>
+        <div class="dashboard-stats">
+          <div class="stat"><strong id="swap-count">0</strong><span>Swap requests</span></div>
+          <div class="stat"><strong id="skill-count">0</strong><span>Skills shared</span></div>
+        </div>
+        <div id="request-list" class="request-list"></div>
+        <button id="sign-out" class="button button-outline form-submit" type="button">Sign out of demo</button>
+      </div>
+    </dialog>
+
+    <script src="/app.js" defer></script>
+  </body>
+</html>

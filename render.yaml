@@ -1,0 +1,17 @@
+services:
+  - type: web
+    name: skillswap-prototype
+    runtime: python
+    plan: free
+    buildCommand: pip install -r requirements.txt && python -m py_compile server.py flask_server.py
+    startCommand: python flask_server.py
+    healthCheckPath: /api/health
+    envVars:
+      - key: SKILLSWAP_ENV
+        value: production
+      - key: SKILLSWAP_DEMO_ENABLED
+        value: "false"
+      - key: SKILLSWAP_COOKIE_SECURE
+        value: "true"
+      - key: SKILLSWAP_DATABASE
+        value: /tmp/skillswap.sqlite3
